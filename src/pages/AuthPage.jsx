@@ -1,7 +1,9 @@
 import { useState, useEffect } from 'react';
-import { FiUser, FiMail, FiLock, FiEye, FiEyeOff, FiCheck } from 'react-icons/fi';
+import { FiUser, FiMail, FiLock, FiEye, FiEyeOff } from 'react-icons/fi';
 import { useNavigate, useLocation } from 'react-router-dom';
 import Notification from '../components/Notification';
+import { authService } from '../services/api';
+import { debounce } from 'lodash';
 
 const AuthPage = () => {
   const navigate = useNavigate();
@@ -15,6 +17,82 @@ const AuthPage = () => {
     show: false,
     message: '',
     type: ''
+  });
+  const validateUsername = debounce(async (username) => {
+    if (username.length < 3) return;
+
+    try {
+      const result = await authService.checkUsernameAvailability(username);
+      if (result.exists) {
+        setFieldErrors({
+          ...fieldErrors,
+          username: 'Username already exists'
+        });
+      }
+    } catch (error) {
+      console.error('Username validation error:', error);
+    }
+  }, 500);
+
+  const validateEmail = debounce(async (email) => {
+    if (!email.includes('@')) return;
+
+    try {
+      const result = await authService.checkEmailAvailability(email);
+      if (result.exists) {
+        setFieldErrors({
+          ...fieldErrors,
+          email: 'Email already exists'
+        });
+      }
+    } catch (error) {
+      console.error('Email validation error:', error);
+    }
+  }, 500);
+
+  // Update handleSignupChange function
+  const handleSignupChange = (e) => {
+    const { name, value } = e.target;
+    setSignupData({
+      ...signupData,
+      [name]: value
+    });
+
+    // Clear field error when user starts typing
+    if (fieldErrors[name]) {
+      setFieldErrors({
+        ...fieldErrors,
+        [name]: ''
+      });
+    }
+
+    // Validate in real-time
+    if (name === 'username' && value.length >= 3) {
+      validateUsername(value);
+    } else if (name === 'email' && value.includes('@')) {
+      validateEmail(value);
+    } else if (name === 'password' && value) {
+      // Add password strength validation
+      if (value.length < 8) {
+        setFieldErrors(prev => ({
+          ...prev,
+          password: 'Password must be at least 8 characters'
+        }));
+      }
+    } else if (name === 'confirmPassword') {
+      if (value !== signupData.password) {
+        setFieldErrors(prev => ({
+          ...prev,
+          password: 'Passwords do not match'
+        }));
+      }
+    }
+  };
+  // Field-specific error states
+  const [fieldErrors, setFieldErrors] = useState({
+    username: '',
+    email: '',
+    password: ''
   });
 
   const [loginData, setLoginData] = useState({
@@ -42,6 +120,15 @@ const AuthPage = () => {
     }
   }, [location]);
 
+  // Reset field errors when switching between login and signup
+  useEffect(() => {
+    setFieldErrors({
+      username: '',
+      email: '',
+      password: ''
+    });
+  }, [isLogin]);
+
   const generateCaptcha = () => {
     const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
     let captcha = '';
@@ -58,18 +145,42 @@ const AuthPage = () => {
       ...loginData,
       [name]: value
     });
+
+    // Clear field error when user starts typing
+    if (fieldErrors[name]) {
+      setFieldErrors({
+        ...fieldErrors,
+        [name]: ''
+      });
+    }
   };
 
-  const handleSignupChange = (e) => {
-    const { name, value } = e.target;
-    setSignupData({
-      ...signupData,
-      [name]: value
-    });
-  };
+  // const handleSignupChange = (e) => {
+  //   const { name, value } = e.target;
+  //   setSignupData({
+  //     ...signupData,
+  //     [name]: value
+  //   });
 
-  const handleLogin = (e) => {
+  //   // Clear field error when user starts typing
+  //   if (fieldErrors[name]) {
+  //     setFieldErrors({
+  //       ...fieldErrors,
+  //       [name]: ''
+  //     });
+  //   }
+  // };
+
+  const handleLogin = async (e) => {
     e.preventDefault();
+
+    // Reset all field errors
+    setFieldErrors({
+      username: '',
+      email: '',
+      password: ''
+    });
+
     if (userCaptcha !== captchaText) {
       setNotification({
         show: true,
@@ -82,17 +193,9 @@ const AuthPage = () => {
 
     setLoading(true);
 
-    // Simulate API call
-    setTimeout(() => {
-      setLoading(false);
-      
-      // Mock successful login
-      localStorage.setItem('user', JSON.stringify({
-        username: loginData.username,
-        isLoggedIn: true,
-        gender: 'male', // Default for demo purposes
-        age: 30 // Default for demo purposes
-      }));
+    try {
+      // Call the login API
+      const response = await authService.login(loginData.username, loginData.password);
 
       setNotification({
         show: true,
@@ -103,18 +206,47 @@ const AuthPage = () => {
       setTimeout(() => {
         navigate('/');
       }, 1500);
-    }, 1000);
+    } catch (error) {
+      console.error('Login error:', error);
+
+      // Handle specific error types
+      if (error.message.includes('User not found')) {
+        setFieldErrors({
+          ...fieldErrors,
+          username: 'User not found'
+        });
+      } else if (error.message.includes('Incorrect password')) {
+        setFieldErrors({
+          ...fieldErrors,
+          password: 'Incorrect password'
+        });
+      } else {
+        setNotification({
+          show: true,
+          message: error.message || 'Login failed. Please check your credentials.',
+          type: 'error'
+        });
+      }
+    } finally {
+      setLoading(false);
+    }
   };
 
-  const handleSignup = (e) => {
+  const handleSignup = async (e) => {
     e.preventDefault();
-    
+
+    // Reset all field errors
+    setFieldErrors({
+      username: '',
+      email: '',
+      password: ''
+    });
+
     // Validate password match
     if (signupData.password !== signupData.confirmPassword) {
-      setNotification({
-        show: true,
-        message: 'Passwords do not match!',
-        type: 'error'
+      setFieldErrors({
+        ...fieldErrors,
+        password: 'Passwords do not match!'
       });
       return;
     }
@@ -132,19 +264,28 @@ const AuthPage = () => {
 
     setLoading(true);
 
-    // Simulate API call
-    setTimeout(() => {
-      setLoading(false);
-      
-      // Mock successful registration
-      localStorage.setItem('user', JSON.stringify({
-        username: signupData.username,
-        name: signupData.name,
-        email: signupData.email,
-        gender: signupData.gender,
-        age: parseInt(signupData.age),
-        isLoggedIn: true
-      }));
+    try {
+      // Perform final validation checks before submitting
+      const usernameCheck = await authService.checkUsernameAvailability(signupData.username);
+      const emailCheck = await authService.checkEmailAvailability(signupData.email);
+
+      if (usernameCheck.exists) {
+        setFieldErrors(prev => ({ ...prev, username: 'Username already exists' }));
+        setLoading(false);
+        return;
+      }
+
+      if (emailCheck.exists) {
+        setFieldErrors(prev => ({ ...prev, email: 'Email already exists' }));
+        setLoading(false);
+        return;
+      }
+
+      // Prepare data for API (excluding confirmPassword)
+      const { confirmPassword, ...userData } = signupData;
+
+      // Call the register API
+      await authService.register(userData);
 
       setNotification({
         show: true,
@@ -155,26 +296,60 @@ const AuthPage = () => {
       setTimeout(() => {
         navigate('/');
       }, 1500);
-    }, 1000);
+    } catch (error) {
+      console.error('Registration error:', error);
+
+      // Extract specific error message
+      const errorMsg = error.message || 'Registration failed';
+
+      // Handle specific error types
+      if (errorMsg.includes('Username already exists')) {
+        setFieldErrors({
+          ...fieldErrors,
+          username: 'Username already exists'
+        });
+      } else if (errorMsg.includes('Email already exists')) {
+        setFieldErrors({
+          ...fieldErrors,
+          email: 'Email already exists'
+        });
+      } else {
+        setNotification({
+          show: true,
+          message: errorMsg,
+          type: 'error'
+        });
+      }
+    } finally {
+      setLoading(false);
+    }
   };
 
   const togglePasswordVisibility = () => {
     setShowPassword(!showPassword);
   };
 
+  // Helper function to determine input class based on error state
+  const getInputClassName = (fieldName, defaultClass) => {
+    return `${defaultClass} ${fieldErrors[fieldName]
+      ? 'border-red-500 focus:ring-red-500'
+      : 'border-gray-700 focus:ring-neon-green'
+      }`;
+  };
+
   return (
-    <div className="min-h-screen bg-black text-white py-10 px-4 sm:px-6 lg:px-8">
+    <div className="min-h-screen bg-gradient-to-r from-blue-900 via-gray-800 to-white text-white py-10 px-4 sm:px-6 lg:px-8">
       {notification.show && (
-        <Notification 
-          message={notification.message} 
+        <Notification
+          message={notification.message}
           type={notification.type}
-          onClose={() => setNotification({...notification, show: false})}
+          onClose={() => setNotification({ ...notification, show: false })}
         />
       )}
 
       <div className="max-w-md mx-auto">
         <div className="text-center mb-8">
-          <h1 className="text-3xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-neon-green to-neon-blue">
+          <h1 className="text-3xl font-bold bg-clip-text  bg-gradient-to-r from-neon-green to-neon-blue">
             {isLogin ? 'Login to QuickCart' : 'Create an Account'}
           </h1>
           <p className="mt-2 text-gray-400">
@@ -186,21 +361,19 @@ const AuthPage = () => {
           <div className="flex mb-6">
             <button
               onClick={() => setIsLogin(true)}
-              className={`flex-1 py-2 text-center transition-all duration-300 ${
-                isLogin 
-                  ? 'border-b-2 border-neon-green text-neon-green font-medium' 
-                  : 'border-b border-gray-700 text-gray-400'
-              }`}
+              className={`flex-1 py-2 text-center transition-all duration-300 ${isLogin
+                ? 'border-b-2 border-neon-green text-neon-green font-medium'
+                : 'border-b border-gray-700 text-gray-400'
+                }`}
             >
               Login
             </button>
             <button
               onClick={() => setIsLogin(false)}
-              className={`flex-1 py-2 text-center transition-all duration-300 ${
-                !isLogin 
-                  ? 'border-b-2 border-neon-pink text-neon-pink font-medium' 
-                  : 'border-b border-gray-700 text-gray-400'
-              }`}
+              className={`flex-1 py-2 text-center transition-all duration-300 ${!isLogin
+                ? 'border-b-2 border-neon-pink text-neon-pink font-medium'
+                : 'border-b border-gray-700 text-gray-400'
+                }`}
             >
               Sign Up
             </button>
@@ -223,10 +396,13 @@ const AuthPage = () => {
                     value={loginData.username}
                     onChange={handleLoginChange}
                     placeholder="Enter your username or email"
-                    className="w-full py-2 pl-10 pr-3 bg-gray-800 border border-gray-700 rounded-md text-white focus:outline-none focus:ring-2 focus:ring-neon-green"
+                    className={getInputClassName('username', 'w-full py-2 pl-10 pr-3 bg-gray-800 border rounded-md text-white focus:outline-none focus:ring-2')}
                     required
                   />
                 </div>
+                {fieldErrors.username && (
+                  <p className="mt-1 text-sm text-red-500">{fieldErrors.username}</p>
+                )}
               </div>
 
               <div>
@@ -244,7 +420,7 @@ const AuthPage = () => {
                     value={loginData.password}
                     onChange={handleLoginChange}
                     placeholder="Enter your password"
-                    className="w-full py-2 pl-10 pr-10 bg-gray-800 border border-gray-700 rounded-md text-white focus:outline-none focus:ring-2 focus:ring-neon-green"
+                    className={getInputClassName('password', 'w-full py-2 pl-10 pr-10 bg-gray-800 border rounded-md text-white focus:outline-none focus:ring-2')}
                     required
                   />
                   <button
@@ -255,6 +431,9 @@ const AuthPage = () => {
                     {showPassword ? <FiEyeOff /> : <FiEye />}
                   </button>
                 </div>
+                {fieldErrors.password && (
+                  <p className="mt-1 text-sm text-red-500">{fieldErrors.password}</p>
+                )}
               </div>
 
               <div>
@@ -358,11 +537,15 @@ const AuthPage = () => {
                     name="email"
                     value={signupData.email}
                     onChange={handleSignupChange}
+                    onBlur={(e) => validateEmail(e.target.value)}
                     placeholder="Enter your email address"
-                    className="w-full py-2 pl-10 pr-3 bg-gray-800 border border-gray-700 rounded-md text-white focus:outline-none focus:ring-2 focus:ring-neon-pink"
+                    className={getInputClassName('email', 'w-full py-2 pl-10 pr-3 bg-gray-800 border rounded-md text-white focus:outline-none focus:ring-2 focus:ring-neon-pink')}
                     required
                   />
                 </div>
+                {fieldErrors.email && (
+                  <p className="mt-1 text-sm text-red-500">{fieldErrors.email}</p>
+                )}
               </div>
 
               <div>
@@ -379,11 +562,15 @@ const AuthPage = () => {
                     name="username"
                     value={signupData.username}
                     onChange={handleSignupChange}
+                    onBlur={(e) => validateUsername(e.target.value)}
                     placeholder="Choose a username"
-                    className="w-full py-2 pl-10 pr-3 bg-gray-800 border border-gray-700 rounded-md text-white focus:outline-none focus:ring-2 focus:ring-neon-pink"
+                    className={getInputClassName('username', 'w-full py-2 pl-10 pr-3 bg-gray-800 border rounded-md text-white focus:outline-none focus:ring-2 focus:ring-neon-pink')}
                     required
                   />
                 </div>
+                {fieldErrors.username && (
+                  <p className="mt-1 text-sm text-red-500">{fieldErrors.username}</p>
+                )}
               </div>
 
               <div className="grid grid-cols-2 gap-4">
@@ -439,7 +626,7 @@ const AuthPage = () => {
                     value={signupData.password}
                     onChange={handleSignupChange}
                     placeholder="Create a password"
-                    className="w-full py-2 pl-10 pr-10 bg-gray-800 border border-gray-700 rounded-md text-white focus:outline-none focus:ring-2 focus:ring-neon-pink"
+                    className={getInputClassName('password', 'w-full py-2 pl-10 pr-10 bg-gray-800 border rounded-md text-white focus:outline-none focus:ring-2 focus:ring-neon-pink')}
                     required
                   />
                   <button
@@ -450,6 +637,9 @@ const AuthPage = () => {
                     {showPassword ? <FiEyeOff /> : <FiEye />}
                   </button>
                 </div>
+                {fieldErrors.password && (
+                  <p className="mt-1 text-sm text-red-500">{fieldErrors.password}</p>
+                )}
               </div>
 
               <div>

@@ -109,7 +109,7 @@ const CheckoutPage = () => {
   };
 
   return (
-    <div className="bg-black min-h-screen text-white">
+    <div className="bg-gradient-to-r from-navy-900 via-gray-800 to-blue min-h-screen text-white">
       <div className="max-w-6xl mx-auto px-4 py-8">
         <h1 className="text-4xl font-bold mb-8 text-transparent bg-clip-text bg-gradient-to-r from-green-400 to-blue-500">
           Your Shopping Cart

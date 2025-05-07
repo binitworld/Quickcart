@@ -5,70 +5,14 @@ import Pagination from '../components/Pagination';
 import CartPopup from '../components/CartPopup';
 import Notification from '../components/Notification';
 import FilterOptions from '../components/FilterOptions';
-
-// Mock data for products - replace with API call later
-const mockProducts = [
-  {
-    id: 1,
-    title: 'Stylish T-Shirt',
-    description: 'Comfortable cotton t-shirt for everyday wear',
-    price: 599,
-    originalPrice: 899,
-    discount: '30%',
-    image: '/src/assets/men/tshirt1.jpg',
-    category: 'men',
-    size: ['S', 'M', 'L', 'XL'],
-    rating: 4.5,
-    reviews: 128
-  },
-  {
-    id: 2,
-    title: 'Floral Dress',
-    description: 'Beautiful floral pattern dress for summer',
-    price: 1299,
-    originalPrice: 1799,
-    discount: '25%',
-    image: '/src/assets/women/dress1.jpg',
-    category: 'women',
-    size: ['S', 'M', 'L'],
-    rating: 4.2,
-    reviews: 86
-  },
-  {
-    id: 3,
-    title: 'Kids Casual Shirt',
-    description: 'Colorful casual shirt for boys',
-    price: 399,
-    originalPrice: 599,
-    discount: '33%',
-    image: '/src/assets/boy/shirt1.jpg',
-    category: 'kids',
-    size: ['2-3Y', '4-5Y', '6-7Y'],
-    rating: 4.3,
-    reviews: 42
-  },
-  {
-    id: 4,
-    title: 'Girls Party Dress',
-    description: 'Elegant party dress for little girls',
-    price: 799,
-    originalPrice: 1199,
-    discount: '33%',
-    image: '/src/assets/girl/dress1.jpg',
-    category: 'kids',
-    size: ['2-3Y', '4-5Y', '6-7Y'],
-    rating: 4.7,
-    reviews: 54
-  },
-  // Add more products as needed
-];
+import { productService, cartService } from '../services/api';
 
 // Featured categories with images
 const categories = [
-  { id: 'men', name: 'Men', image: '/src/assets/categories/men.jpg' },
-  { id: 'women', name: 'Women', image: '/src/assets/categories/women.jpg' },
-  { id: 'kids', name: 'Kids', image: '/src/assets/categories/kids.jpg' },
-  { id: 'accessories', name: 'Accessories', image: '/src/assets/categories/accessories.jpg' },
+  { id: 'men', name: 'Men', image: '/src/assets/categories/men.jpg', section: 'men' },
+  { id: 'women', name: 'Women', image: '/src/assets/categories/women.jpg', section: 'women' },
+  { id: 'kids', name: 'Kids', image: '/src/assets/categories/kids.jpg', section: 'kids' },
+  { id: 'accessories', name: 'Accessories', image: '/src/assets/categories/accessories.jpg', section: 'accessories' },
 ];
 
 const LandingPage = () => {
@@ -85,7 +29,7 @@ const LandingPage = () => {
   const [activeSortOption, setActiveSortOption] = useState('featured');
   const [wishlist, setWishlist] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
-  // const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [error, setError] = useState(null);
   const [cart, setCart] = useState([]);
   const filterRef = useRef(null);
   const productsPerPage = 8;
@@ -108,15 +52,29 @@ const LandingPage = () => {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, [filterRef]);
 
+  // Load products from API
   useEffect(() => {
-    // Simulate API call with loading state
-    setIsLoading(true);
-    setTimeout(() => {
-      setProducts(mockProducts);
-      filterProductsBasedOnUser(mockProducts);
-      setIsLoading(false);
-    }, 800);
+    fetchProducts();
   }, []);
+
+  // Fetch products with optional filters
+  const fetchProducts = async (filters = {}) => {
+    setIsLoading(true);
+    setError(null);
+    
+    try {
+      const fetchedProducts = await productService.getProducts(filters);
+      setProducts(fetchedProducts);
+      filterProductsBasedOnUser(fetchedProducts);
+    } catch (err) {
+      console.error('Failed to fetch products:', err);
+      setError('Failed to load products. Please try again later.');
+      setProducts([]);
+      setFilteredProducts([]);
+    } finally {
+      setIsLoading(false);
+    }
+  };
 
   // Filter products based on user data
   const filterProductsBasedOnUser = (allProducts) => {
@@ -130,16 +88,16 @@ const LandingPage = () => {
     
     if (user.age < 10) {
       // Show kids products for young users
-      filtered = allProducts.filter(product => product.category === 'kids');
+      filtered = allProducts.filter(product => product.ageGroup === 'kids');
     } else if (user.gender === 'male') {
       // Show men's products first for male users
-      const menProducts = allProducts.filter(product => product.category === 'men');
-      const otherProducts = allProducts.filter(product => product.category !== 'men');
+      const menProducts = allProducts.filter(product => product.section === 'men');
+      const otherProducts = allProducts.filter(product => product.section !== 'men');
       filtered = [...menProducts, ...otherProducts];
     } else if (user.gender === 'female') {
       // Show women's products first for female users
-      const womenProducts = allProducts.filter(product => product.category === 'women');
-      const otherProducts = allProducts.filter(product => product.category !== 'women');
+      const womenProducts = allProducts.filter(product => product.section === 'women');
+      const otherProducts = allProducts.filter(product => product.section !== 'women');
       filtered = [...womenProducts, ...otherProducts];
     }
     
@@ -170,32 +128,41 @@ const LandingPage = () => {
   };
 
   // Add to cart functionality
-  const handleAddToCart = (product) => {
-    // Check if product is already in cart
-    const existingProduct = cart.find(item => item.id === product.id);
-    
-    if (existingProduct) {
-      // Update quantity if product already exists
-      const updatedCart = cart.map(item => 
-        item.id === product.id 
-          ? { ...item, quantity: item.quantity + 1 } 
-          : item
-      );
-      setCart(updatedCart);
-      showNotificationWithMessage('Product quantity updated!', 'info');
-    } else {
-      // Add new product to cart
-      setCart([...cart, { ...product, quantity: 1 }]);
-      showNotificationWithMessage('Product added to cart!', 'success');
+  const addToCart = async (productId, quantity) => {
+    // Retrieve the authentication token from storage (e.g., localStorage)
+    const token = localStorage.getItem('authToken');
+  
+    try {
+      const response = await fetch('/cart/cart/add', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}` // Include the token in the Authorization header
+        },
+        body: JSON.stringify({
+          productId: productId,
+          quantity: quantity
+        })
+      });
+  
+      if (!response.ok) {
+        if (response.status === 401) {
+          // Handle unauthorized error (e.g., redirect to login)
+          console.error('Unauthorized: Please log in.');
+          window.location.href = '/login';
+          return;
+        }
+        throw new Error('Failed to add item to cart');
+      }
+  
+      const data = await response.json();
+      console.log('Item added to cart:', data);
+    } catch (error) {
+      console.error('Error:', error.message);
     }
-    
-    // Show cart popup after a delay
-    setTimeout(() => {
-      setShowCartPopup(true);
-      setTimeout(() => setShowCartPopup(false), 5000);
-    }, 10000);
   };
-
+  
+  
   // Helper function to show notifications
   const showNotificationWithMessage = (message, type = 'success') => {
     setNotificationMessage(message);
@@ -221,12 +188,15 @@ const LandingPage = () => {
     setCurrentPage(1); // Reset to first page
     
     if (category === 'all') {
-      filterProductsBasedOnUser(products);
+      fetchProducts();
       return;
     }
     
-    const filtered = products.filter(product => product.category === category);
-    setFilteredProducts(filtered);
+    // Get the section value from the categories array
+    const selectedCategory = categories.find(cat => cat.id === category);
+    if (selectedCategory) {
+      fetchProducts({ section: selectedCategory.section });
+    }
   };
 
   // Sort products
@@ -453,6 +423,21 @@ const LandingPage = () => {
         </div>
       </div>
 
+      {/* Error State */}
+      {error && (
+        <div className="container mx-auto px-4 py-12">
+          <div className="bg-red-500 bg-opacity-20 border border-red-500 rounded-lg p-4 text-center">
+            <p className="text-red-100">{error}</p>
+            <button 
+              onClick={() => fetchProducts()}
+              className="mt-4 px-4 py-2 bg-red-500 text-white rounded-lg hover:bg-red-600 transition-colors"
+            >
+              Try Again
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Loading State */}
       {isLoading ? (
         <div className="container mx-auto px-4 py-20">
@@ -483,7 +468,10 @@ const LandingPage = () => {
                     {/* Wishlist button */}
                     <button 
                       className="absolute top-2 right-2 p-2 bg-gray-900 bg-opacity-50 rounded-full hover:bg-pink-500 transition-colors"
-                      onClick={() => toggleWishlist(product.id)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleWishlist(product.id);
+                      }}
                       aria-label={`${wishlist.includes(product.id) ? 'Remove from' : 'Add to'} wishlist`}
                     >
                       <FiHeart 
@@ -494,10 +482,17 @@ const LandingPage = () => {
                     
                     {/* Product image */}
                     <div className="aspect-w-1 aspect-h-1 bg-gray-800">
-                      {/* Replace with actual product image */}
-                      <div className="w-full h-48 bg-gray-700 flex items-center justify-center">
-                        <span>{product.title}</span>
-                      </div>
+                      {/* Product image from backend */}
+                      <img 
+                        src={product.image} 
+                        alt={product.title}
+                        className="object-cover w-full h-48"
+                        onError={(e) => {
+                          // Fallback if image doesn't load
+                          e.target.src = '/src/assets/placeholder.jpg';
+                          e.target.onerror = null;
+                        }}
+                      />
                     </div>
                   </div>
                   
@@ -551,7 +546,7 @@ const LandingPage = () => {
                     
                     {/* Add to cart button */}
                     <button 
-                      onClick={() => handleAddToCart(product)}
+                      onClick={() => addToCart(product)}
                       className="w-full py-2 px-4 bg-gradient-to-r from-pink-500 to-purple-600 rounded-lg text-white font-medium hover:from-pink-600 hover:to-purple-700 transition-colors focus:outline-none focus:ring-2 focus:ring-pink-500 focus:ring-opacity-50 flex items-center justify-center"
                     >
                       <FiShoppingCart className="mr-2" size={16} />

@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "autoprefixer": "^10.4.21",
+    "axios": "^1.9.0",
     "formik": "^2.4.6",
     "postcss": "^8.5.3",
     "react": "^19.0.0",
